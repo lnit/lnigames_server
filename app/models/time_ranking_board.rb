@@ -1,29 +1,31 @@
 class TimeRankingBoard < RankingBoard
-  has_many :rank_items, class_name: 'TimeRankItem', foreign_key: :ranking_board_id
-  has_many :recent_items, class_name: 'RecentRankItem', foreign_key: :ranking_board_id
+  has_many :rank_items, class_name: "TimeRankItem", foreign_key: :ranking_board_id
+  has_many :recent_items, class_name: "RecentRankItem", foreign_key: :ranking_board_id
 
   def add_item!(params)
-    item = rank_items.find_or_initialize_by(uid: params[:uid])
+    transaction do
+      item = rank_items.find_or_initialize_by(uid: params[:uid])
 
-    # 新規レコード、または過去のスコアの方が高い場合にスコアを保存
-    if item.new_record? || item.score >= params[:score].to_i
-      new_record_score = true
-      item.update!(params)
-    else
-      new_record_score = false
+      # 新規レコード、または過去のスコアの方が高い場合にスコアを保存
+      if item.new_record? || item.score >= params[:score].to_i
+        new_record_score = true
+        item.update!(params)
+      else
+        new_record_score = false
+      end
+
+      # 最新のスコアは毎回保存
+      update_recent_score!(params[:score], params[:uid], new_record_score)
+
+      item
     end
-
-    # 最新のスコアは毎回保存
-    update_recent_score!(params[:score], params[:uid], new_record_score)
-
-    item
   end
 
   def display_ranking(uid: nil)
     {
       top_ranking: top_ranking(uid),
       high_score: high_score(uid),
-      recent_score: recent_score(uid),
+      recent_score: recent_score(uid)
     }
   end
 
@@ -35,7 +37,7 @@ class TimeRankingBoard < RankingBoard
     rank_items.order(score: :asc, updated_at: :asc).limit(MAX_LIST_COUNT).map.with_index do |item, i|
       obj = {
         score: item.score_txt,
-        name: item.name,
+        name: item.name
       }
 
       # 同着を考慮した順位の算出
@@ -68,9 +70,10 @@ class TimeRankingBoard < RankingBoard
   end
 
   def recent_score(uid)
-    item = recent_items.find_by(uid:).extend(Decorator::TimeScore)
-
+    item = recent_items.find_by(uid:)
     return {} unless item
+
+    item.extend(Decorator::TimeScore)
 
     # プレイヤーの最新スコアより低いレコードを取得して順位を算出
     rank = rank_items.where("score < ?", item.score).count + 1

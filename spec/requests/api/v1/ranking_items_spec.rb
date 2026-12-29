@@ -1,4 +1,4 @@
-require 'rails_helper'
+require "rails_helper"
 
 RSpec.describe "Api::V1::RankingItems", type: :request do
   let(:project) { create(:project) }
@@ -10,7 +10,7 @@ RSpec.describe "Api::V1::RankingItems", type: :request do
       {
         project_code: project.code,
         board_num: board.num,
-        uid: player_uid,
+        uid: player_uid
       }
     end
 
@@ -30,15 +30,47 @@ RSpec.describe "Api::V1::RankingItems", type: :request do
           { name: "ユーザー3", rank: 3, score: "300", is_player: false },
           { name: "プレイヤーさん", rank: 4, score: "250", is_player: true },
           { name: "ユーザー2", rank: 5, score: "200", is_player: false },
-          { name: "ユーザー1", rank: 6, score: "100", is_player: false },
+          { name: "ユーザー1", rank: 6, score: "100", is_player: false }
         ],
         high_score: {
           rank: 4, score: "250", name: "プレイヤーさん"
         },
         recent_score: {
           rank: 4, score: "250", new_record_score: true
-        },
+        }
       }.as_json)
+    end
+
+    it "未登録のuidでも200 OKで空のhigh_scoreとrecent_scoreを返却すること" do
+      get api_v1_ranking_items_path(project_code: project.code, board_num: board.num, uid: "unknown-uid")
+
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      expect(body["high_score"]).to eq({})
+      expect(body["recent_score"]).to eq({})
+    end
+
+    it "uidなしでも200 OKで空のhigh_scoreとrecent_scoreを返却すること" do
+      get api_v1_ranking_items_path(project_code: project.code, board_num: board.num)
+
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      expect(body["high_score"]).to eq({})
+      expect(body["recent_score"]).to eq({})
+    end
+
+    it "存在しないproject_codeでは404 JSONを返却すること" do
+      get api_v1_ranking_items_path(project_code: "NonExistent", board_num: board.num)
+
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)).to eq({ "error" => "Not found" })
+    end
+
+    it "存在しないboard_numでは404 JSONを返却すること" do
+      get api_v1_ranking_items_path(project_code: project.code, board_num: 999)
+
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)).to eq({ "error" => "Not found" })
     end
   end
 
@@ -80,7 +112,66 @@ RSpec.describe "Api::V1::RankingItems", type: :request do
       it "エラーレスポンスが返却されること" do
         post_score
 
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+    end
+
+    context "不正なスコア値の場合" do
+      [ "Infinity", "NaN", "abc", "1e30" ].each do |bad_score|
+        it "score=#{bad_score} を422で拒否すること" do
+          expect do
+            post api_v1_ranking_items_path, params: {
+              project_code: project.code,
+              board_num: board.num,
+              uid: SecureRandom.uuid,
+              name: "テスト",
+              score: bad_score,
+              d: "testdigest"
+            }
+          end.not_to change(PointRankItem, :count)
+
+          expect(response).to have_http_status(:unprocessable_content)
+        end
+      end
+    end
+
+    context "長すぎるuidの場合" do
+      let(:params) do
+        {
+          project_code: project.code,
+          board_num: board.num,
+          uid: "a" * 129,
+          name: "テスト",
+          score: "100",
+          d: "testdigest"
+        }
+      end
+
+      it "422で拒否されレコードを作成しないこと" do
+        expect { post_score }.not_to change(PointRankItem, :count)
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+    end
+
+    context "認証失敗の場合" do
+      let(:params) do
+        {
+          project_code: project.code,
+          board_num: board.num,
+          uid: SecureRandom.uuid,
+          name: "テスト",
+          score: "100",
+          d: "invaliddigest"
+        }
+      end
+
+      before do
+        allow(LniGamesAuth).to receive(:valid?).and_return(false)
+      end
+
+      it "403 Forbiddenを返却しレコードを作成しないこと" do
+        expect { post_score }.not_to change(PointRankItem, :count)
+        expect(response).to have_http_status(:forbidden)
       end
     end
   end
