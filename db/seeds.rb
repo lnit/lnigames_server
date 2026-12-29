@@ -14,7 +14,7 @@ projects = [
   { code: "TsumugiStep", board_klass: PT },
   { code: "AkariFlyHigh", board_klass: TM },
   { code: "MeshiCatch", board_klass: TM },
-  { code: "AkariSoba", board_klass: PT },
+  { code: "AkariSoba", board_klass: PT }
 ]
 
 projects.each do |project_data|
