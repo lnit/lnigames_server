@@ -1,5 +1,5 @@
 class LniGamesAuth
   def self.valid?(**args)
-    return true
+    true
   end
 end

@@ -1,5 +1,10 @@
 class Api::V1::RankingItemsController < Api::V1::ApplicationController
-  before_action :authenticate!, only: [:create]
+  rate_limit to: 120, within: 1.minute, only: :index, name: :index,
+    with: -> { render json: { error: "Too many requests" }, status: :too_many_requests }
+  rate_limit to: 30, within: 1.minute, only: :create, name: :create,
+    with: -> { render json: { error: "Too many requests" }, status: :too_many_requests }
+
+  before_action :authenticate!, only: [ :create ]
 
   def index
     render json: ranking.display_ranking(uid: permitted_params[:uid])
@@ -10,8 +15,10 @@ class Api::V1::RankingItemsController < Api::V1::ApplicationController
 
     head :created
   rescue ActiveRecord::RecordInvalid => e
-    render json: { errors: e.record.errors.full_messages } , status: :unprocessable_entity
+    render json: { errors: e.record.errors.full_messages }, status: :unprocessable_content
   end
+
+  private
 
   def permitted_params
     @permitted_params ||= params.permit(
